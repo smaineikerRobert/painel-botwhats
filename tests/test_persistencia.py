@@ -447,7 +447,7 @@ class TestPainelPersistente(unittest.TestCase):
     def test_quatro_paginas(self):
         self.app.run()
         opcoes = list(self.app.radio[0].options)
-        self.assertEqual(len(opcoes), 5)
+        self.assertEqual(len(opcoes), 6)
         titulos = ["Conexão do WhatsApp", "Regras de Resposta", "Envio de Mensagens em Massa",
                    "Configurações Visuais (White Label)"]
         for pagina, titulo in zip(opcoes[:4], titulos):

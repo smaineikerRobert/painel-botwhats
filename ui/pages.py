@@ -5,10 +5,10 @@ from backend import session_runtime
 from backend.profile import TEMAS, preferencias, preparar_avatar
 from ui.components import avatar, estilos, etiqueta, icone, marca, passo, usuario_html, vazio
 
-PAGINAS = ["Início / QR Code", "Regras de Conversa", "Disparo em Massa", "Personalização", "Meu Perfil"]
-SLUGS = ["inicio", "regras", "campanhas", "marca", "perfil"]
-TITULOS = ["Conexão do WhatsApp", "Regras de Resposta", "Envio de Mensagens em Massa", "Configurações Visuais (White Label)", "Meu Perfil"]
-SUBTITULOS = ["Seu ponto de partida para conversas mais próximas.", "Dê o seu tom às conversas com os clientes.", "Prepare sua próxima campanha, em um só lugar.", "Uma experiência com a identidade da sua empresa.", "Sua identidade e suas preferências no BotWhats."]
+PAGINAS = ["Início / QR Code", "Regras de Conversa", "Disparo em Massa", "Personalização", "Meu Perfil", "Assinaturas SaaS"]
+SLUGS = ["inicio", "regras", "campanhas", "marca", "perfil", "saas"]
+TITULOS = ["Conexão do WhatsApp", "Regras de Resposta", "Envio de Mensagens em Massa", "Configurações Visuais (White Label)", "Meu Perfil", "Gestão de assinaturas"]
+SUBTITULOS = ["Seu ponto de partida para conversas mais próximas.", "Dê o seu tom às conversas com os clientes.", "Prepare sua próxima campanha, em um só lugar.", "Uma experiência com a identidade da sua empresa.", "Sua identidade e suas preferências no BotWhats.", "Empresas, planos e acesso em uma prévia local."]
 
 def identidade_atual():
     sid = st.context.headers.get("x-botwhats-session", "")
@@ -184,5 +184,9 @@ def renderizar_painel():
         st.html(usuario_html(nome, prefs.avatar))
     estilos(preferencias.obter(identidade["id"]).tema)
     st.write(SUBTITULOS[indice])
-    (inicio, regras, campanhas, personalizacao, lambda: perfil(identidade, prefs))[indice]()
+    if indice == 5:
+        from ui.saas import painel_dono
+        painel_dono(identidade)
+    else:
+        (inicio, regras, campanhas, personalizacao, lambda: perfil(identidade, prefs))[indice]()
     st.html('<div class="bw-footer">BotWhats Workspace · Conversas com mais propósito.</div>')

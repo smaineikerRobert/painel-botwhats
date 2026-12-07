@@ -1,5 +1,12 @@
 # Painel BotWhats
 
+Prévia local do módulo de assinaturas SaaS, regras comerciais, matriz de permissões,
+migração SQL proposta e plano de homologação:
+[docs/SAAS_ASSINATURAS.md](docs/SAAS_ASSINATURAS.md).
+
+Auditoria da Etapa 60, diagnóstico do Chrome, limites da inspeção remota e roteiro de
+homologação: [docs/ETAPA60_AUDITORIA_SAAS.md](docs/ETAPA60_AUDITORIA_SAAS.md).
+
 Redesign, temas e estado da persistência de Meu Perfil:
 [docs/REDESIGN_PERFIL.md](docs/REDESIGN_PERFIL.md).
 
