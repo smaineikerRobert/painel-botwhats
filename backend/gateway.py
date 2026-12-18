@@ -8,6 +8,7 @@ import hmac
 from html import escape
 import ipaddress
 import logging
+import re
 import secrets
 import time
 from urllib.parse import parse_qs, urlsplit
@@ -25,6 +26,8 @@ from pathlib import Path
 from backend.auth import autenticar_dono
 from backend.session_store import SessoesServidor, sair_cliente
 from backend.auth_diagnostics import fluxo_diagnostico, registrar
+from backend.password_recovery import Recuperacoes, criar_cliente_recuperacao
+from supabase_auth.errors import AuthApiError, AuthRetryableError
 
 
 # no-referrer pode tornar Origin opaco em POSTs nativos de formulário.
@@ -109,7 +112,8 @@ class SessaoHTTP:
             return await Response(status_code=403, headers=cabecalhos_seguranca(
                 scope["path"].startswith("/auth/"), self.config.seguro))(scope, receive, send)
         registrar("origem", "aprovado")
-        if scope["type"] == "http" and scope["path"] in ("/auth/login", "/auth/logout"):
+        if scope["type"] == "http" and scope["path"] in (
+                "/auth/login", "/auth/logout", "/auth/recover", "/auth/recover/confirm", "/auth/recover/new"):
             return await self.app(scope, receive, send)
         request = Request(dict(scope, type="http"))
         sid = request.cookies.get(self.config.cookie, "")
@@ -256,9 +260,11 @@ class ConfigGateway:
         return "__Host-botwhats_csrf" if self.seguro else "botwhats_csrf_local"
 
 
-def criar_gateway(config, sessoes=None, autenticar=autenticar_dono, app_streamlit=None):
+def criar_gateway(config, sessoes=None, autenticar=autenticar_dono, app_streamlit=None,
+                  recuperacoes=None):
     silenciar_logs_sensiveis()
     sessoes = sessoes if sessoes is not None else SessoesServidor()
+    recuperacoes = recuperacoes if recuperacoes is not None else Recuperacoes()
 
     def cookie(resposta, nome, valor, idade):
         resposta.set_cookie(nome, valor, max_age=idade, path="/", httponly=True,
@@ -267,6 +273,16 @@ def criar_gateway(config, sessoes=None, autenticar=autenticar_dono, app_streamli
     def apagar_cookie(resposta, nome):
         resposta.delete_cookie(nome, path="/", httponly=True,
                                secure=config.seguro, samesite="strict")
+
+    cookie_recuperacao = "__Host-botwhats_reset" if config.seguro else "botwhats_reset_local"
+
+    def cookie_troca(resposta, token):
+        resposta.set_cookie(cookie_recuperacao, token, max_age=600, path="/",
+                           httponly=True, secure=config.seguro, samesite="lax")
+
+    def apagar_cookie_troca(resposta):
+        resposta.delete_cookie(cookie_recuperacao, path="/", httponly=True,
+                               secure=config.seguro, samesite="lax")
 
     def csrf_novo():
         valor = f"{int(time.time())}.{secrets.token_urlsafe(32)}"
@@ -314,22 +330,40 @@ def criar_gateway(config, sessoes=None, autenticar=autenticar_dono, app_streamli
         except (UnicodeError, ValueError):
             return {}, "corpo_invalido"
 
-    def pagina(request, sair=False, erro="", status=200):
+    def pagina(request, sair=False, erro="", status=200, modo="login", aviso=""):
         csrf = csrf_novo()
-        destino = "/auth/logout" if sair else "/auth/login"
-        campos = "" if sair else '''<label>E-mail <input name="email" type="email" autocomplete="username" required></label>
-        <label>Senha <input name="senha" type="password" autocomplete="current-password" required></label>'''
-        titulo = "Encerrar sessão" if sair else "Acesso administrativo"
-        texto = "Sair" if sair else "Entrar"
+        destino = {"login": "/auth/login", "solicitar": "/auth/recover",
+                   "trocar": "/auth/recover/new"}[modo]
+        if sair:
+            destino = "/auth/logout"
+        campos = "" if sair else {
+            "login": '''<label>E-mail <input name="email" type="email" autocomplete="username" required></label>
+        <label>Senha <input name="senha" type="password" autocomplete="current-password" required></label>''',
+            "solicitar": '<label>E-mail <input name="email" type="email" autocomplete="email" required></label>',
+            "trocar": '''<label>Nova senha <input name="senha" type="password" autocomplete="new-password" minlength="12" maxlength="128" required></label>
+        <label>Confirmar nova senha <input name="confirmacao" type="password" autocomplete="new-password" minlength="12" maxlength="128" required></label>''',
+        }[modo]
+        titulo = "Encerrar sessão" if sair else {"login": "Acesso administrativo",
+            "solicitar": "Recuperar senha", "trocar": "Definir nova senha"}[modo]
+        texto = "Sair" if sair else {"login": "Entrar", "solicitar": "Enviar link",
+            "trocar": "Salvar nova senha"}[modo]
+        descricao = None if modo == "login" and not sair else (
+            "Você está saindo da conta BotWhats. Seu WhatsApp não será desconectado." if sair else
+            "Informe seu e-mail. Se houver uma conta, enviaremos um link de redefinição." if modo == "solicitar" else
+            "Escolha uma senha com pelo menos 12 caracteres.")
+        links = ('<a href="/auth/recover">Esqueci minha senha</a><br>' if modo == "login" and not sair else
+                 '<a href="/auth/login">Voltar ao login</a><br>' if modo != "login" else "")
         from ui.auth import renderizar_auth
-        resposta = HTMLResponse(renderizar_auth(destino, csrf, campos, titulo, texto, erro, POLITICA_REFERENCIA), status_code=status)
+        resposta = HTMLResponse(renderizar_auth(destino, csrf, campos, titulo, texto, erro,
+            POLITICA_REFERENCIA, descricao=descricao, aviso=aviso, links=links), status_code=status)
         cookie(resposta, config.cookie_csrf, csrf, 600)
         registrar("formulario", "aprovado", "renderizado")
         return resposta
 
     async def login(request):
         if request.method == "GET":
-            return pagina(request)
+            return pagina(request, aviso="Senha atualizada. Entre com a nova senha."
+                          if request.query_params.get("reset") == "1" else "")
         form, erro = await formulario(request)
         if erro:
             registrar("formulario", "negado", erro)
@@ -386,6 +420,100 @@ def criar_gateway(config, sessoes=None, autenticar=autenticar_dono, app_streamli
         apagar_cookie(resposta, config.cookie_csrf)
         return resposta
 
+    async def recuperar(request):
+        if request.method == "GET":
+            return pagina(request, modo="solicitar",
+                          erro="O link é inválido ou expirou. Peça outro." if request.query_params.get("invalid") == "1" else "")
+        form, erro = await formulario(request)
+        if erro:
+            return pagina(request, modo="solicitar", erro="Formulário inválido. Tente novamente.", status=400)
+        if erro_csrf(request, form):
+            return pagina(request, modo="solicitar", erro="Solicitação expirada. Tente novamente.", status=403)
+        email = form.get("email", [""])[0].strip()
+        # Resposta uniforme para não revelar contas; limite local além do limite do provedor.
+        chave_limite = hmac.new(config.segredo_csrf.encode(),
+            (request.client.host + "\0" + email.casefold()).encode(), hashlib.sha256).digest()
+        if (re.fullmatch(r"[^\s@]{1,64}@[^\s@]{1,189}", email)
+                and len(email) <= 254 and not recuperacoes.limitado(chave_limite)):
+            estado = None
+            try:
+                cliente = await run_in_threadpool(criar_cliente_recuperacao)
+                estado = recuperacoes.reservar(cliente)
+                destino = config.origem + "/auth/recover/confirm?state=" + estado
+                await run_in_threadpool(cliente.auth.reset_password_for_email,
+                                        email, {"redirect_to": destino})
+            except Exception as falha:
+                if estado:
+                    recuperacoes.descartar_pedido(estado)
+                status = getattr(falha, "status", None)
+                falha_servico = (isinstance(falha, AuthRetryableError)
+                    or isinstance(falha, (RuntimeError, OSError))
+                    or isinstance(falha, AuthApiError) and status in (401, 403)
+                    or isinstance(status, int) and status >= 500)
+                # Não registrar exceção, e-mail ou URL: podem conter dados sensíveis.
+                logging.getLogger("botwhats.recovery").warning(
+                    "pedido_recuperacao resultado=%s status=%s",
+                    "servico_indisponivel" if falha_servico else "nao_confirmado",
+                    status if isinstance(status, int) else "indisponivel")
+                if falha_servico:
+                    return pagina(request, modo="solicitar",
+                        erro="Serviço de recuperação indisponível. Não foi possível confirmar o envio. Tente novamente mais tarde.",
+                        status=503)
+        return pagina(request, modo="solicitar",
+                      aviso="Se houver uma conta para este e-mail, você receberá um link para redefinir a senha.")
+
+    async def confirmar_recuperacao(request):
+        estado = request.query_params.get("state", "")
+        codigo = request.query_params.get("code", "")
+        if (not re.fullmatch(r"[A-Za-z0-9_-]{43}", estado)
+                or not isinstance(codigo, str) or not 1 <= len(codigo) <= 512):
+            return RedirectResponse("/auth/recover?invalid=1", status_code=303)
+        cliente = recuperacoes.trocar(estado)
+        if cliente is None:
+            return RedirectResponse("/auth/recover?invalid=1", status_code=303)
+        try:
+            resposta_auth = await run_in_threadpool(
+                cliente.auth.exchange_code_for_session, {"auth_code": codigo})
+            if not resposta_auth.session or not resposta_auth.user:
+                raise PermissionError("Código inválido.")
+            token = recuperacoes.iniciar_troca(cliente)
+        except Exception:
+            await run_in_threadpool(sair_cliente, cliente)
+            return RedirectResponse("/auth/recover?invalid=1", status_code=303)
+        resposta = RedirectResponse("/auth/recover/new", status_code=303)
+        cookie_troca(resposta, token)
+        return resposta
+
+    async def nova_senha(request):
+        token = request.cookies.get(cookie_recuperacao, "")
+        cliente = recuperacoes.obter_troca(token)
+        if cliente is None:
+            resposta = RedirectResponse("/auth/recover?invalid=1", status_code=303)
+            apagar_cookie_troca(resposta)
+            return resposta
+        if request.method == "GET":
+            return pagina(request, modo="trocar")
+        form, erro = await formulario(request)
+        if erro:
+            return pagina(request, modo="trocar", erro="Formulário inválido. Tente novamente.", status=400)
+        if erro_csrf(request, form):
+            return pagina(request, modo="trocar", erro="Solicitação expirada. Tente novamente.", status=403)
+        senha = form.get("senha", [""])[0]
+        if (not 12 <= len(senha) <= 128 or senha != form.get("confirmacao", [""])[0]):
+            return pagina(request, modo="trocar", erro="As senhas devem coincidir e ter de 12 a 128 caracteres.", status=400)
+        try:
+            await run_in_threadpool(cliente.auth.update_user, {"password": senha})
+        except Exception:
+            return pagina(request, modo="trocar", erro="Não foi possível alterar a senha. Tente novamente.", status=503)
+        recuperacoes.encerrar_troca(token)
+        await run_in_threadpool(sair_cliente, cliente)
+        await run_in_threadpool(sessoes.revogar, request.cookies.get(config.cookie))
+        resposta = RedirectResponse("/auth/login?reset=1", status_code=303)
+        apagar_cookie_troca(resposta)
+        apagar_cookie(resposta, config.cookie_csrf)
+        apagar_cookie(resposta, config.cookie)
+        return resposta
+
     from backend import session_runtime
     session_runtime.sessoes = sessoes
     if app_streamlit is None:
@@ -397,6 +525,9 @@ def criar_gateway(config, sessoes=None, autenticar=autenticar_dono, app_streamli
     app = Starlette(routes=[
         Route("/auth/login", login, methods=["GET", "POST"]),
         Route("/auth/logout", logout, methods=["GET", "POST"]),
+        Route("/auth/recover", recuperar, methods=["GET", "POST"]),
+        Route("/auth/recover/confirm", confirmar_recuperacao, methods=["GET"]),
+        Route("/auth/recover/new", nova_senha, methods=["GET", "POST"]),
         Mount("/ui-assets", app=StaticFiles(directory=Path(__file__).resolve().parents[1] / "assets")),
         Mount("/", app=app_streamlit),
     ], lifespan=lifespan, debug=False)
@@ -407,6 +538,9 @@ def criar_gateway(config, sessoes=None, autenticar=autenticar_dono, app_streamli
         except Exception:
             resposta = Response("Solicitação indisponível.", status_code=503)
         resposta.headers.update(cabecalhos_seguranca(request.url.path.startswith("/auth/"), config.seguro))
+        if request.url.path == "/auth/recover/confirm":
+            # O código PKCE chega pela URL; não o repassar no Referer do 303.
+            resposta.headers["referrer-policy"] = "no-referrer"
         return resposta
 
     app.add_middleware(BaseHTTPMiddleware, dispatch=seguranca)

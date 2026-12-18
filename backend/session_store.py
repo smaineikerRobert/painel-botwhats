@@ -129,3 +129,20 @@ class SessoesServidor:
             except Exception:
                 self.revogar(sid)
                 raise PermissionError("Não foi possível confirmar a identidade.") from None
+
+    def executar_dono(self, sid, operacao):
+        """Executa I/O com o cliente JWT do Dono sob o lock da sessão validada."""
+        registro = self._obter(sid)
+        if registro is None:
+            raise PermissionError("Sessão indisponível.")
+        with registro.lock:
+            if self._obter(sid) is not registro or not self.existe(sid):
+                raise PermissionError("Sessão indisponível.")
+            try:
+                validar_cliente_dono(registro.cliente)
+            except Exception:
+                self.revogar(sid)
+                raise PermissionError("Permissão de Dono não confirmada.") from None
+            if self._obter(sid) is not registro or not self.existe(sid):
+                raise PermissionError("Sessão indisponível.")
+            return operacao(registro.cliente)

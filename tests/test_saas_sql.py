@@ -11,6 +11,7 @@ class TestPropostaSQL(unittest.TestCase):
         cls.sql = (ROOT / "database/004_saas_PROPOSTA.sql").read_text(encoding="utf-8").lower()
 
     def test_sem_grants_de_escrita_comercial_direta(self):
+        self.assertIn("revoke all on public.%i from public, anon, authenticated", self.sql)
         self.assertNotIn("grant update on public.assinaturas", self.sql)
         self.assertNotIn("grant insert on public.pagamentos", self.sql)
         self.assertNotIn("grant update on public.usuarios_empresas", self.sql)
@@ -25,6 +26,15 @@ class TestPropostaSQL(unittest.TestCase):
         self.assertIn("create table public.notificacoes_lidas", self.sql)
         self.assertIn("grant insert (notificacao_id, usuario_id)", self.sql)
         self.assertIn("usuario_id = (select auth.uid())", self.sql)
+
+    def test_cadastro_invoker_e_auditoria(self):
+        cadastro = (ROOT / "database/005_saas_cadastro_PROPOSTA.sql").read_text(encoding="utf-8").lower()
+        self.assertIn("security invoker set search_path = ''", cadastro)
+        self.assertIn("create policy empresas_dono_inserir", cadastro)
+        self.assertIn("create policy assinaturas_dono_inserir", cadastro)
+        self.assertIn("create trigger saas_empresas_audit_insert", cadastro)
+        self.assertIn("create trigger saas_assinaturas_audit_insert", cadastro)
+        self.assertIn("create function public.saas_cadastrar_empresa", cadastro)
 
 
 if __name__ == "__main__":

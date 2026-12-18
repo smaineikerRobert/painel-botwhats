@@ -82,7 +82,8 @@ grant execute on function saas_private.empresa_vinculada(uuid) to authenticated;
 do $$ declare tabela text; begin
   foreach tabela in array array['empresas','usuarios_empresas','planos','assinaturas','periodos_teste','cobrancas','pagamentos','modelos_notificacao','notificacoes','notificacoes_lidas','auditoria_administrativa','eventos_pagamento'] loop
     execute format('alter table public.%I enable row level security', tabela);
-    execute format('revoke all on public.%I from anon, authenticated', tabela);
+    -- PUBLIC também precisa ser revogado: seus grants são herdados por todos os papéis.
+    execute format('revoke all on public.%I from public, anon, authenticated', tabela);
   end loop;
 end $$;
 grant select on public.empresas, public.usuarios_empresas, public.planos, public.assinaturas,
@@ -110,6 +111,6 @@ create policy notificacoes_lidas_inserir on public.notificacoes_lidas for insert
   with check (usuario_id = (select auth.uid()) and exists (
     select 1 from public.notificacoes n where n.id = notificacao_id));
 
--- Escritas administrativas exigem RPCs SECURITY DEFINER com sou_dono(), auditoria
--- e transação única. Nenhum INSERT/UPDATE/DELETE direto foi concedido ao cliente.
+-- Escritas administrativas posteriores devem exigir sou_dono(), auditoria e
+-- transação única. A proposta 005 usa RPCs SECURITY INVOKER e RLS de Dono.
 commit;

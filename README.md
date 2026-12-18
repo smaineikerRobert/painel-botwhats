@@ -4,6 +4,9 @@ Prévia local do módulo de assinaturas SaaS, regras comerciais, matriz de permi
 migração SQL proposta e plano de homologação:
 [docs/SAAS_ASSINATURAS.md](docs/SAAS_ASSINATURAS.md).
 
+Primeira fatia de persistência de empresas e assinaturas pendentes, ainda sem
+implantação remota: [docs/ETAPA61_PERSISTENCIA_SAAS.md](docs/ETAPA61_PERSISTENCIA_SAAS.md).
+
 Auditoria da Etapa 60, diagnóstico do Chrome, limites da inspeção remota e roteiro de
 homologação: [docs/ETAPA60_AUDITORIA_SAAS.md](docs/ETAPA60_AUDITORIA_SAAS.md).
 
@@ -31,7 +34,7 @@ py -m venv .venv
 
 Configure o `.env` local com `SUPABASE_URL` e `SUPABASE_PUBLISHABLE_KEY`, usando
 o projeto e a RPC `sou_dono` já existentes. Não use `service_role` e não versione
-credenciais. Esta implementação não cria usuários nem aplica mudanças remotas.
+credenciais. O modo padrão não cria usuários nem aplica mudanças remotas.
 
 ## Executar localmente
 
@@ -61,6 +64,34 @@ somente `127.0.0.1`, em um único processo.
 
 Use **iniciar.py** como ponto de entrada. `streamlit run app.py` diretamente
 bloqueia o painel, pois não inicializa as rotas que emitem cookies HttpOnly.
+
+## Recuperação de senha
+
+Na página de login, use **Esqueci minha senha**. Informe o e-mail da conta e abra
+o link recebido; o painel permitirá definir uma nova senha. A solicitação não
+revela se o e-mail está cadastrado. O código PKCE é trocado no servidor e a
+recuperação não cria uma sessão de acesso ao painel. Após salvar, entre com a
+nova senha.
+
+Antes de usar esse fluxo com e-mails reais, adicione nas configurações de Auth
+do projeto Supabase a URL de retorno da **mesma origem** usada por `iniciar.py`:
+`<origem>/auth/recover/confirm?state=*`. Por exemplo, para o modo local acima:
+`http://127.0.0.1:8501/auth/recover/confirm?state=*`. Verifique também se o
+modelo de e-mail de recuperação respeita o `redirect_to` enviado pelo SDK e se
+o envio de e-mails Auth está configurado. A configuração remota não é alterada
+por este projeto.
+
+O link só funciona enquanto o mesmo processo do gateway mantém o pedido PKCE
+em memória (até 15 minutos). O código do Supabase expira antes disso; abra o
+link logo após receber o e-mail. Reiniciar o servidor exige solicitar outro
+link. O formulário de nova senha expira após 10 minutos e requer pelo menos
+12 caracteres. Não há recuperação da senha original.
+
+Se o formulário mostrar **Serviço de recuperação indisponível**, verifique a
+conectividade e a URL do projeto no `.env` antes de tentar novamente. O comando
+`.\.venv\Scripts\python.exe -m scripts.diagnosticar_auth` consulta somente a
+disponibilidade pública do Auth e do DNS; não exibe endereço, chave ou dados de
+contas. Uma confirmação genérica após o pedido não comprova a entrega do e-mail.
 
 ## Comportamento da sessão
 

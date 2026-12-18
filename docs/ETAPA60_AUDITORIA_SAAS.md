@@ -71,3 +71,15 @@ Comandos usados:
 6. Executar testes de isolamento com tokens de teste distintos, revogação, vencimento e concorrência. Repetir a suíte completa, incluindo Chrome fora do sandbox, e fazer homologação visual dos três temas. Só então planejar aplicação remota, cobranças, e-mail e publicação mediante autorizações próprias.
 
 **Estado:** preparado para revisão e teste de banco local; não homologado para persistência real nem produção.
+
+## Revalidação econômica — 09/12/2026
+
+Reutilizados cálculos, testes e diagnóstico do Chrome acima. A árvore já continha trabalho local da Etapa 61 (proposta 005, repositório, recuperação de senha e telas); ele foi preservado, sem ativação ou continuidade nesta revalidação. A observação anterior sobre ausência de RPCs refere-se à auditoria de 24/11: cadastro já foi preparado posteriormente, mas renovação, teste e bloqueio persistentes continuam pendentes.
+
+Correção pontual: a 004 revogava grants de `anon` e `authenticated`, mas deixava eventuais privilégios herdados de `PUBLIC` intactos. Agora os três são revogados antes dos grants mínimos. Isso fecha a lacuna diante de defaults permissivos, sem afirmar que tal grant exista no remoto. O teste estrutural existente verifica a revogação e o roteiro SQL local simula esses defaults para testar o risco. A documentação foi alinhada às RPCs `SECURITY INVOKER` já presentes em 005.
+
+Testes direcionados iniciais: **16 aprovados** (`test_saas*.py`), incluindo regras de calendário, renovação, teste de 24 h, bloqueio/desbloqueio e inspeção estrutural/RPC com mocks. Não foi necessário alterar `backend/saas.py`, autenticação, gateway ou interface. O diagnóstico histórico identifica o Chrome restrito/CDP como infraestrutura; não houve investigação por navegador repetida.
+
+Resultado final desta revalidação: **188 testes aprovados em 23,355 s**, sem falhas, erros ou testes ignorados, em execução única da suíte completa fora do ambiente restrito, incluindo o Chrome nativo. Sintaxe Python e `git diff --check` conferidos; os avisos de contexto Streamlit/depreciação Starlette não causaram falhas. PostgreSQL/psql e Docker continuam indisponíveis; o roteiro SQL não foi executado e RLS real não é declarada homologada. Não houve acesso remoto, migração, cadastro real, cobrança, notificação, publicação, commit ou push.
+
+A Etapa 61 pode prosseguir apenas em desenvolvimento local, sem ativar persistência remota: continuam necessárias revisão autorizada de catálogo/`sou_dono()`, compatibilidade de esquemas e execução dos testes RLS/triggers em PostgreSQL descartável. Não iniciar automaticamente essa etapa.

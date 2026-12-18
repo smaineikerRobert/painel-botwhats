@@ -31,6 +31,10 @@ def painel_dono(identidade):
     from ui.pages import identidade_atual
     if identidade_atual()["id"] != identidade["id"]:
         raise PermissionError("Identidade não confirmada.")
+    from backend.supabase_client import carregar_configuracoes
+    if carregar_configuracoes().get("BOTWHATS_SAAS_BACKEND", "demo").lower() == "remoto":
+        from ui.saas_persistente import painel_persistente
+        return painel_persistente(identidade)
     empresas = _dados()
     agora = datetime.now(timezone.utc)
     estados = [situacao(e["assinatura"], agora) for e in empresas]

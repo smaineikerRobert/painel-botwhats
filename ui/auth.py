@@ -2,7 +2,8 @@
 from html import escape
 
 
-def renderizar_auth(destino, csrf, campos, titulo, botao, erro, politica):
+def renderizar_auth(destino, csrf, campos, titulo, botao, erro, politica,
+                   descricao=None, aviso="", links=""):
     return f'''<!doctype html><html lang="pt-BR"><head><meta charset="utf-8">
     <meta name="viewport" content="width=device-width,initial-scale=1">
     <meta name="referrer" content="{politica}"><title>BotWhats · {titulo}</title>
@@ -21,7 +22,7 @@ def renderizar_auth(destino, csrf, campos, titulo, botao, erro, politica):
     </style></head><body><main><section class="story" aria-label="BotWhats">
     <div class="brand"><span class="logo"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M21 11a9 9 0 0 1-13 8L3 21l2-5A9 9 0 1 1 21 11Z"/><path d="M8 10h8M8 14h5"/></svg></span>BotWhats</div>
     <div><h2>Mais proximidade.<br>Melhores conversas.</h2><p>Um espaço para organizar seu atendimento e construir conexões com mais propósito.</p></div><small>Seu workspace de conversas.<br>Acesso individual, experiência conectada.</small></section>
-    <section class="content"><span class="badge">SEU WORKSPACE</span><h1>{escape(titulo)}</h1><p class="lead">{"Entre para continuar no seu painel." if destino.endswith("login") else "Você está saindo da conta BotWhats. Seu WhatsApp não será desconectado."}</p>
-    <p class="error" role="alert">{escape(erro)}</p><form method="post" action="{destino}" target="_self" accept-charset="UTF-8" enctype="application/x-www-form-urlencoded">
+    <section class="content"><span class="badge">SEU WORKSPACE</span><h1>{escape(titulo)}</h1><p class="lead">{escape(descricao if descricao is not None else ("Entre para continuar no seu painel." if destino.endswith("login") else "Você está saindo da conta BotWhats. Seu WhatsApp não será desconectado."))}</p>
+    <p class="error" role="alert">{escape(erro)}</p>{f'<p class="lead" role="status">{escape(aviso)}</p>' if aviso else ''}<form method="post" action="{destino}" target="_self" accept-charset="UTF-8" enctype="application/x-www-form-urlencoded">
     <input type="hidden" name="csrf" value="{escape(csrf)}">{campos}<button>{escape(botao)}</button></form>
-    <p class="back"><a href="/">Voltar ao painel</a></p><div class="safe">Acesso administrativo · Sua sessão é protegida.<br>Não compartilhe suas credenciais.</div></section></main></body></html>'''
+    <p class="back">{links}<a href="/">Voltar ao painel</a></p><div class="safe">Acesso administrativo · Sua sessão é protegida.<br>Não compartilhe suas credenciais.</div></section></main></body></html>'''

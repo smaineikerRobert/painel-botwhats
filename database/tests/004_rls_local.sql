@@ -20,7 +20,10 @@ insert into auth.users(id) values
  ('00000000-0000-0000-0000-000000000003'),
  ('00000000-0000-0000-0000-000000000004');
 
+-- Simula defaults permissivos herdados via PUBLIC: a proposta deve removê-los.
+alter default privileges in schema public grant all on tables to public;
 \ir ../004_saas_PROPOSTA.sql
+alter default privileges in schema public revoke all on tables from public;
 
 insert into public.empresas(id,nome,responsavel) values
  ('10000000-0000-0000-0000-000000000001','Empresa A','Pessoa A'),

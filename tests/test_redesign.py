@@ -4,6 +4,7 @@ from pathlib import Path
 from types import SimpleNamespace
 import unittest
 from unittest.mock import MagicMock, patch
+from uuid import UUID
 
 from PIL import Image
 from streamlit.testing.v1 import AppTest
@@ -166,6 +167,39 @@ class TestPainelRedesign(unittest.TestCase):
                 self.app.radio[0].set_value(pagina).run()
                 self.assertFalse(self.app.exception)
                 self.assertEqual(self.app.selectbox[0].value, tema)
+
+    def test_modo_persistente_nao_chama_supabase_sem_migracao(self):
+        with patch("backend.supabase_client.carregar_configuracoes",
+                   return_value={"BOTWHATS_SAAS_BACKEND": "remoto"}), \
+             patch("ui.saas_persistente.RepositorioSaaS") as repositorio:
+            repositorio.return_value.listar.return_value = {
+                "empresas": [], "planos": [], "auditoria": []}
+            self.app.run().radio[0].set_value("Assinaturas SaaS").run()
+            self.assertFalse(self.app.exception)
+            repositorio.return_value.listar.assert_called_once()
+            self.cliente.table.assert_not_called()
+
+    def test_cadastro_persistente_reusa_chave_apos_falha(self):
+        with patch("backend.supabase_client.carregar_configuracoes",
+                   return_value={"BOTWHATS_SAAS_BACKEND": "remoto"}), \
+             patch("ui.saas_persistente.RepositorioSaaS") as repositorio:
+            repositorio.return_value.listar.return_value = {
+                "empresas": [], "planos": [], "auditoria": []}
+            repositorio.return_value.cadastrar_empresa.side_effect = [
+                RuntimeError("rede"), UUID("10000000-0000-0000-0000-000000000001")]
+            self.app.run().radio[0].set_value("Assinaturas SaaS").run()
+            chave = self.app.session_state["saas_real_chave_cadastro"]
+            self.assertEqual(UUID(chave).version, 4)
+            for rotulo, valor in (("Nome da empresa", "Empresa"),
+                                  ("Responsável", "Pessoa"),
+                                  ("Justificativa", "Cadastro")):
+                next(e for e in self.app.text_input if e.label == rotulo).input(valor)
+            next(b for b in self.app.button if b.label == "Cadastrar empresa").click().run()
+            self.assertEqual(self.app.session_state["saas_real_chave_cadastro"], chave)
+            next(b for b in self.app.button if b.label == "Cadastrar empresa").click().run()
+            self.assertNotEqual(self.app.session_state["saas_real_chave_cadastro"], chave)
+            chamadas = repositorio.return_value.cadastrar_empresa.call_args_list
+            self.assertEqual([c.args[3] for c in chamadas], [chave, chave])
 
     def test_tema_persiste_apos_f5(self):
         self.app.run().selectbox[0].set_value("Escuro").run()
